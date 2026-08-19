@@ -1,0 +1,8 @@
+# never commit build output — it contains licensed game data
+vhd-dist/
+upload/
+cache/
+work/
+*.vhd
+*.vhd.gz
+*.json.zip
