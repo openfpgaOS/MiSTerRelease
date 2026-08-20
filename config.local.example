@@ -1,0 +1,26 @@
+# Copy to "config.local" (untracked) and fill in.  Sourced by build-vhd-db.sh
+# and read by update-csv.py — keeps site-specific settings, and the location of
+# your licensed data, out of this public repo.
+
+# archive.org item that hosts your built vhds (and your data files).  REQUIRED.
+IA_ITEM=your-item-identifier
+
+# Folder inside that item for the built set (default: mister-vhd)
+#ITEM_PREFIX=mister-vhd
+
+# Downloader db_id / database filename stem (default: openfpgaos-vhd)
+#DB_ID=openfpgaos-vhd
+
+# Manifest of the data files you own: sd_path,url,size,md5,tags
+#CSV=$HOME/openfpgaos-personal-db/commercial_files.csv
+
+# Build folder (cache + upload mirror).  Disposable; never inside this repo.
+#OUT=$HOME/Repos/MiSTerVHD
+
+# openfpgaSDK MiSTer tooling
+#SDK=$HOME/Repos/openfpgaSDK/src/sdk/platforms/mister
+
+# archive.org S3 keys (https://archive.org/account/s3.php).  You can also use
+# the environment or ~/.config/ia.ini instead.
+#IA_ACCESS=
+#IA_SECRET=

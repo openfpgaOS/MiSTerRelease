@@ -6,3 +6,6 @@ work/
 *.vhd
 *.vhd.gz
 *.json.zip
+
+# site-specific settings + credentials
+config.local

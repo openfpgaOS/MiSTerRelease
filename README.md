@@ -73,9 +73,13 @@ SKIP_UPLOAD=1 ./build-vhd-db.sh         # build only, no remote writes
 
 Variables (env-overridable, defaults in the script header):
 
+Settings live in an untracked **`config.local`** (copy `config.local.example`),
+and every one of them can also be overridden per-run in the environment. The
+item name and the location of your data stay out of this repo by design.
+
 | Var | Default | Meaning |
 |---|---|---|
-| `IA_ITEM` | `openFPGA-Files` | archive.org item identifier |
+| `IA_ITEM` | *(required)* | archive.org item identifier |
 | `ITEM_PREFIX` | `mister-vhd` | folder inside the item |
 | `DB_ID` | `openfpgaos-vhd` | Downloader db_id / database file name |
 | `OUT` | `~/Repos/MiSTerVHD` | build folder (cache + upload mirror) — disposable |
@@ -83,9 +87,31 @@ Variables (env-overridable, defaults in the script header):
 | `SDK` | `~/Repos/openfpgaSDK/src/sdk/platforms/mister` | SDK tooling |
 | `GH_ORG` | `openfpgaOS` | GitHub org holding the game repos |
 
-Games are declared in `GAME_TABLE` inside the script:
-`app:Repo:GameFolder:policy` where policy is `bake` (data inside the image) or
-`loose-data` (data stays as Downloader entries).
+Games are declared in `GAME_TABLE` inside the script as
+`app:Repo:GameFolder:policy`:
+
+- **`bake`** — data files go inside the game image. Sub-paths are preserved, so
+  mission-pack layouts (`HIPNOTIC/PAK0.PAK`) land as real subdirectories.
+- **`data-vhds`** — engine-only main image plus one FAT data vhd per data file,
+  mounted on S2 by the launcher. For libraries too large for FAT32's 4 GB image
+  cap (ScummVM's ISOs), and it means data never re-downloads on an engine update.
+
+## Keeping the data manifest complete — `update-csv.py`
+
+The CSV of files you own drives what gets baked. `update-csv.py` fills it in
+for you: it reads every cached release ini, extracts the data files each
+instance actually references (Quake `PAK_*`, Doom-family `-iwad`/`-merge`/
+`-deh`, ScummVM `data_file`), looks each one up in your archive.org item for
+authoritative size and md5, and appends the missing rows.
+
+```sh
+./update-csv.py --dry-run     # show what's missing, write nothing
+./update-csv.py               # append the rows
+```
+
+It never rewrites existing rows and never guesses: a file referenced by an ini
+but absent from the item is reported and skipped, so you know exactly which
+instance will launch without data.
 
 ## Console setup
 

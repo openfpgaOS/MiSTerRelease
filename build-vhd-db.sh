@@ -53,6 +53,10 @@
 set -euo pipefail
 export LC_ALL=C
 
+# Local, UNTRACKED settings (see config.local.example): keeps the item name,
+# data paths and anything else site-specific out of this public repo.
+[ -f "$(dirname "$0")/config.local" ] && . "$(dirname "$0")/config.local"
+
 PDB="${PDB:-$HOME/openfpgaos-personal-db}"
 SDK="${SDK:-$HOME/Repos/openfpgaSDK/src/sdk/platforms/mister}"
 CSV="${CSV:-$PDB/commercial_files.csv}"
@@ -61,7 +65,7 @@ CACHE="$OUT/cache"
 STAGE="$OUT/upload"                        # local mirror of the item folder
 WORK="$OUT/work"
 DB_ID="${DB_ID:-openfpgaos-vhd}"
-IA_ITEM="${IA_ITEM:-openFPGA-Files}"       # archive.org item identifier
+IA_ITEM="${IA_ITEM:-}"                     # archive.org item identifier
 ITEM_PREFIX="${ITEM_PREFIX:-mister-vhd}"   # folder inside the item
 BASE_URL="https://archive.org/download/$IA_ITEM/$ITEM_PREFIX"
 S3_URL="https://s3.us.archive.org/$IA_ITEM"
@@ -75,7 +79,10 @@ GAME_TABLE=(
     "duke3d:Duke3D:Duke3D:bake"
     "diablo:Diablo:Diablo:bake"
     "quake:Quake:Quake:bake"
-    "scummvm:ScummVM:ScummVM:loose-data"
+    # data-vhds: engine-only main image; each ISO ships as its own FAT data
+    # vhd mounted on S2 by the launcher (the full set would blow FAT32's
+    # 4 GB image cap, and per-ISO images never re-download on engine updates).
+    "scummvm:ScummVM:ScummVM:data-vhds"
     "wolfenstein:Wolfenstein:Wolfenstein:bake"   # auto-skipped: no release yet
 )
 
@@ -84,7 +91,8 @@ ok()   { echo -e "  ${GREEN}+${RESET} $1"; }
 warn() { echo -e "  ${YELLOW}!${RESET} $1"; }
 fail() { echo -e "  ${RED}x${RESET} $1"; exit 1; }
 
-[ -f "$CSV" ]              || fail "commercial CSV not found: $CSV"
+[ -n "$IA_ITEM" ]          || fail "no archive.org item set — export IA_ITEM=<item> or put it in config.local (see config.local.example)"
+[ -f "$CSV" ]              || fail "licensed-data CSV not found: $CSV"
 [ -x "$SDK/mkgame.sh" ]    || fail "SDK mkgame.sh not found: $SDK"
 command -v 7z >/dev/null   || fail "7z required (FAT extraction without root)"
 command -v gh >/dev/null   || fail "gh required"
@@ -264,7 +272,9 @@ for spec in "${GAME_TABLE[@]}"; do
         while IFS=$'\t' read -r sd url size md5 tags; do
             [ -n "$sd" ] || continue
             f="$(fetch_data "$url" "$size" "$md5")" || fail "download failed: $url"
-            cp "$f" "$work/common/$(basename "$sd")"
+            rel="${sd#games/OpenfpgaOS/$game/wads/}"       # keep sub-paths
+            mkdir -p "$work/common/$(dirname "$rel")"      # (HIPNOTIC/PAK0.PAK)
+            cp "$f" "$work/common/$rel"
             n=$((n+1))
         done <<< "$rows"
         ok "$n licensed data file(s) baked"
@@ -284,6 +294,27 @@ for spec in "${GAME_TABLE[@]}"; do
         "$game" "$work/inis" "$work/common" "$gdir/$game.vhd" \
         || fail "mkgame failed for $game"
 
+    # -- data-vhds policy: one FAT vhd per ISO, mounted on S2 by the mgl -----
+    if [ "$policy" = "data-vhds" ] && [ -n "$rows" ]; then
+        MKIMAGE="$SDK/.mkimage"
+        [ -x "$MKIMAGE" ] || fail "SDK .mkimage missing (run any mkgame first)"
+        mkdir -p "$gdir/data"
+        while IFS=$'\t' read -r sd url size md5 tags; do
+            [ -n "$sd" ] || continue
+            name="$(basename "$sd")"; stem="${name%.*}"
+            if [ ! -f "$CACHE/data/$md5" ] || [ "$(stat -c%s "$CACHE/data/$md5" 2>/dev/null)" != "$size" ]; then
+                warn "ISO not cached: $name — data/$stem.vhd not built this run"
+                continue
+            fi
+            mb=$(( (size * 105 / 100 + 16*1024*1024 - 1) / (16*1024*1024) * 16 ))
+            [ "$mb" -lt 48 ] && mb=48
+            "$MKIMAGE" --no-default-nv "$gdir/data/$stem.vhd" "$mb" \
+                "$CACHE/data/$md5=/$game/common/$name" >/dev/null \
+                || fail "data vhd build failed: $stem"
+            ok "data vhd: data/$stem.vhd (${mb} MB, $name)"
+        done <<< "$rows"
+    fi
+
     cp "$work/inis/"*.ini "$gdir/"
     for m in "$adir"/*.mgl; do
         # S0 mounts the single image; the F2 engine line goes away (the OS
@@ -291,6 +322,17 @@ for spec in "${GAME_TABLE[@]}"; do
         sed -e "s|path=\"$game/boot[^\"]*\.vhd\"|path=\"$game/$game.vhd\"|" \
             -e "/type=\"f\" index=\"2\"/d" \
             "$m" > "$gdir/$(basename "$m")"
+        # data-vhds: mount this instance's ISO wrapper on S2 (stem from the
+        # ini's data_file; the ini is named on the mgl's F1 line).
+        if [ "$policy" = "data-vhds" ]; then
+            ini_name="$(sed -n 's|.*type="f" index="1" path="[^"]*/\([^"]*\)".*|\1|p' "$m")"
+            iso="$(sed -n 's/^data_file=//p' "$work/inis/$ini_name" 2>/dev/null | head -1)"
+            if [ -n "$iso" ]; then
+                stem="${iso%.*}"
+                sed -i "/index=\"1\" path=\"\/media\/fat\/saves/a\\\t<file delay=\"3\" type=\"s\" index=\"2\" path=\"$game/data/$stem.vhd\"/>" \
+                    "$gdir/$(basename "$m")"
+            fi
+        fi
     done
     GAME_LOCAL[$game]=1
     ok "staged: $game.vhd ($(du -h "$gdir/$game.vhd" | cut -f1)), $(ls "$work/inis"/*.ini | wc -l) ini(s), $(ls "$adir"/*.mgl | wc -l) mgl(s)"
