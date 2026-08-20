@@ -35,6 +35,19 @@ GAMES = {  # app -> (Game folder, item prefixes to try, ini glob)
 
 ARG_FILE_RE = re.compile(r'"([^"]+\.(?:wad|deh|pk3|grp|mpq|pak|iso))"', re.I)
 
+# Games whose engine finds its data by naming convention rather than naming it
+# in the ini (ECWolf derives AUDIOHED.<ext>, VSWAP.<ext>, ... from the variant).
+# For these, take everything under the item's own folder for the game.
+ITEM_FOLDER_GAMES = {  # app -> (Game folder, item prefix)
+    "wolfenstein": ("Wolfenstein", "wolfenstein/"),
+    "diablo":      ("Diablo",      "diablo/"),
+    "duke3d":      ("Duke3D",      "duke3d/"),
+}
+
+# Engine-owned assets that ride in the release's boot template already — they
+# must not also be listed as user data, or they would be baked twice.
+ENGINE_ASSETS = {"wolfmidi.zip", "sfxcache.ofx", "bank.ofsf", "devilutionx.mpq"}
+
 
 def local_setting(key, default=""):
     """Read KEY from the untracked config.local (shell-style KEY=value), so
@@ -84,6 +97,20 @@ def main():
     have_ci = {p.lower() for p in have}
 
     new_rows, missing = [], []
+
+    for app, (game, pfx) in ITEM_FOLDER_GAMES.items():
+        for name in sorted(n for n in item if n.startswith(pfx) and "/" not in n[len(pfx):]):
+            base = name[len(pfx):]
+            if not base or base.lower() in ENGINE_ASSETS:
+                continue
+            sd = f"games/OpenfpgaOS/{game}/wads/{base}"
+            if sd.lower() in have_ci:
+                continue
+            have_ci.add(sd.lower())
+            f = item[name]
+            new_rows.append((sd, f"https://archive.org/download/{args.item}/{name}",
+                             f["size"], f["md5"], f"{app} owned"))
+
     for app, (game, prefixes, glob) in GAMES.items():
         rels = sorted(Path(args.cache).glob(glob))
         if not rels:
