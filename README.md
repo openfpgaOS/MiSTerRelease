@@ -10,8 +10,10 @@ item. Consoles subscribe once; `update_all` keeps every game current.
 
 ## Setup
 
-Needs `gh` (authenticated), `python3`, `cc`, `7z`, `curl`, an openfpgaSDK
-checkout, and a CSV of the data files you own (`sd_path,url,size,md5,tags`).
+Needs `gh` (authenticated), `python3`, `cc`, `7z`, `curl`, and a CSV of the
+data files you own (`sd_path,url,size,md5,tags`). The image builder is
+vendored in `vendor/mister` (see its `PROVENANCE.md`); set `SDK` to an
+openfpgaSDK checkout to build against a newer image layout instead.
 
 ```sh
 cp config.local.example config.local   # set IA_ITEM, paths; see the comments

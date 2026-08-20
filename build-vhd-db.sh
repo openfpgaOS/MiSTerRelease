@@ -58,7 +58,9 @@ export LC_ALL=C
 [ -f "$(dirname "$0")/config.local" ] && . "$(dirname "$0")/config.local"
 
 PDB="${PDB:-$HOME/openfpgaos-personal-db}"
-SDK="${SDK:-$HOME/Repos/openfpgaSDK/src/sdk/platforms/mister}"
+# Image builder: vendored (vendor/mister) so this repo stands alone.  Point
+# SDK at an openfpgaSDK checkout to build against a newer layout instead.
+SDK="${SDK:-$(cd "$(dirname "$0")" && pwd)/vendor/mister}"
 CSV="${CSV:-$PDB/commercial_files.csv}"
 OUT="${OUT:-$HOME/Repos/MiSTerVHD}"
 CACHE="$OUT/cache"
@@ -83,7 +85,9 @@ GAME_TABLE=(
     # vhd mounted on S2 by the launcher (the full set would blow FAT32's
     # 4 GB image cap, and per-ISO images never re-download on engine updates).
     "scummvm:ScummVM:ScummVM:data-vhds"
-    "wolfenstein:Wolfenstein:Wolfenstein:bake"   # auto-skipped: no release yet
+    # multi-variant: five data variants (wl6/sod/sd2/sd3/n3d) share one image;
+    # their file extensions keep the baked names unique.
+    "wolfenstein:Wolfenstein:Wolfenstein:bake"
 )
 
 GREEN='\033[92m'; YELLOW='\033[93m'; RED='\033[91m'; RESET='\033[0m'
@@ -93,7 +97,7 @@ fail() { echo -e "  ${RED}x${RESET} $1"; exit 1; }
 
 [ -n "$IA_ITEM" ]          || fail "no archive.org item set — export IA_ITEM=<item> or put it in config.local (see config.local.example)"
 [ -f "$CSV" ]              || fail "licensed-data CSV not found: $CSV"
-[ -x "$SDK/mkgame.sh" ]    || fail "SDK mkgame.sh not found: $SDK"
+[ -x "$SDK/mkgame.sh" ]    || fail "image builder not found: $SDK/mkgame.sh"
 command -v 7z >/dev/null   || fail "7z required (FAT extraction without root)"
 command -v gh >/dev/null   || fail "gh required"
 
@@ -244,7 +248,12 @@ for spec in "${GAME_TABLE[@]}"; do
 
     tmpl=("$adir"/boot*.vhd.gz)
     [ -f "${tmpl[0]}" ] || fail "$tag has no boot*.vhd.gz template asset"
-    [ ${#tmpl[@]} -gt 1 ] && fail "$game ships per-variant templates — single-vhd build not implemented for it yet"
+    # A game with several data variants (Wolfenstein: wl6/sod/sd2/sd3/n3d)
+    # ships one boot template per variant, but they are the SAME engine shell —
+    # the split exists only so on-device injection can route files by
+    # extension.  Baking every variant's data into one image needs just one of
+    # them, and the variants' file extensions keep the names unique.
+    [ ${#tmpl[@]} -gt 1 ] && ok "${#tmpl[@]} variant templates — using $(basename "${tmpl[0]}") (identical engine shells)"
     saves=("$adir"/*.saves.vhd)
     [ -f "${saves[0]}" ] || fail "$tag has no *.saves.vhd asset"
 

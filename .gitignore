@@ -9,3 +9,6 @@ work/
 
 # site-specific settings + credentials
 config.local
+
+# vendored builder artifacts
+vendor/mister/.mkimage
