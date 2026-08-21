@@ -348,11 +348,14 @@ for spec in "${GAME_TABLE[@]}"; do
 
     # -- upload this game's folder -------------------------------------------
     if [ "$CAN_UPLOAD" = 1 ]; then
-        for f in "$gdir"/*; do
-            rp="$ITEM_PREFIX/games/OpenfpgaOS/$game/$(basename "$f")"
+        # -type f + relative path: staging may hold subdirectories (data/),
+        # and curl -T on a directory fails.
+        while IFS= read -r f; do
+            rel="${f#$gdir/}"
+            rp="$ITEM_PREFIX/games/OpenfpgaOS/$game/$rel"
             echo -e "  ${YELLOW}↑${RESET} $rp ($(du -h "$f" | cut -f1))"
             ia_put "$f" "$rp" || { warn "UPLOAD FAILED: $rp"; UPLOAD_FAILED=1; }
-        done
+        done < <(find "$gdir" -type f | sort)
     fi
 done
 
@@ -431,9 +434,15 @@ files = {}   # sd_path -> {hash, size}
 groot = os.path.join(stage, "games", "OpenfpgaOS")
 for game in sorted(local_games):
     gdir = os.path.join(groot, game)
-    for f in sorted(os.listdir(gdir)):
-        p = os.path.join(gdir, f)
-        files[f"games/OpenfpgaOS/{game}/{f}"] = {"hash": md5(p), "size": os.path.getsize(p)}
+    # Recurse: a game may stage subdirectories (data-vhds puts one FAT image
+    # per data file under <Game>/data/), and those must reach the console too.
+    for root, dirs, names in os.walk(gdir):
+        dirs.sort()
+        for f in sorted(names):
+            p = os.path.join(root, f)
+            rel = os.path.relpath(p, gdir).replace(os.sep, "/")
+            files[f"games/OpenfpgaOS/{game}/{rel}"] = {
+                "hash": md5(p), "size": os.path.getsize(p)}
 # 2) every other remote file under games/: the item is truth
 for line in open(remote_tsv):
     rel, h, size = line.rstrip("\n").split("\t")
